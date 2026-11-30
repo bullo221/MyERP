@@ -237,12 +237,25 @@ async function renderContacts(records){
       const imported=await readContactImport(file);
       if(!imported.length)throw new Error("Non trovo righe con un nome valorizzato.");
       const existing=(await allRecords()).filter(r=>r.type==="contacts");
-      const norm=v=>String(v||"").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").trim().toLocaleLowerCase().replace(/\\s+/g," ");
+      const norm=v=>String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().toLocaleLowerCase().replace(/\s+/g," ");
+      const key=(a,b)=>norm(a)+String.fromCharCode(0)+norm(b);
+      // Indicizza l'archivio una sola volta: evita scansioni complete per ogni riga importata.
+      const byName=new Map(),byEmail=new Map(),byNameCompany=new Map();
+      const addIndex=(map,k,record)=>{
+        if(!k)return;
+        const list=map.get(k);
+        if(list)list.push(record);else map.set(k,[record]);
+      };
+      for(const record of existing){
+        addIndex(byName,norm(record.name),record);
+        addIndex(byEmail,norm(record.email),record);
+        addIndex(byNameCompany,key(record.name,record.company),record);
+      }
       const companies=imported.filter(c=>c.kind==="company");
       const people=imported.filter(c=>c.kind!=="company");
       const reserved=new Set();
       const companyPlan=companies.map(c=>{
-        const candidates=existing.filter(x=>norm(x.name)===norm(c.name));
+        const candidates=byName.get(norm(c.name))||[];
         const match=candidates.length===1&&!reserved.has(candidates[0].id)?candidates[0]:null;
         if(match)reserved.add(match.id);
         return {source:c,match,ambiguous:candidates.length>1||(candidates.length===1&&reserved.has(candidates[0].id)&&!match)};
@@ -251,12 +264,7 @@ async function renderContacts(records){
       const companyToUpdate=companyPlan.filter(x=>x.match&&!x.ambiguous);
       const companySkipped=companyPlan.filter(x=>x.ambiguous).length;
       const peoplePlan=people.map(c=>{
-        let allCandidates=[];
-        if(c.email){
-          allCandidates=existing.filter(x=>norm(x.email)===norm(c.email));
-        }else{
-          allCandidates=existing.filter(x=>norm(x.name)===norm(c.name)&&norm(x.company)===norm(c.company));
-        }
+        const allCandidates=c.email?(byEmail.get(norm(c.email))||[]):(byNameCompany.get(key(c.name,c.company))||[]);
         const blocked=allCandidates.some(x=>reserved.has(x.id));
         const candidates=allCandidates.filter(x=>!reserved.has(x.id));
         const match=!blocked&&candidates.length===1?candidates[0]:null;
