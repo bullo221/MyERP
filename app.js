@@ -235,7 +235,8 @@ async function renderContacts(records){
       const existing=await allRecords();
       const existingContacts=existing.filter(r=>r.type==="contacts");
       const reserved=new Set();
-      const plansSeen=[];\n      const plans=imported.map(c=>{
+      const plansSeen=[];
+      const plans=imported.map(c=>{
         const email=String(c.email||"").trim().toLocaleLowerCase();
         const vat=String(c.vat||"").replace(/[\\s.\\-]/g,"").toLocaleLowerCase();
         const sameEmail=email?existingContacts.filter(x=>String(x.email||"").trim().toLocaleLowerCase()===email):[];
