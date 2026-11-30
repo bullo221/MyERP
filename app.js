@@ -251,16 +251,17 @@ async function renderContacts(records){
       const companyToUpdate=companyPlan.filter(x=>x.match&&!x.ambiguous);
       const companySkipped=companyPlan.filter(x=>x.ambiguous).length;
       const peoplePlan=people.map(c=>{
-        let candidates=[];
+        let allCandidates=[];
         if(c.email){
-          candidates=existing.filter(x=>norm(x.email)===norm(c.email));
+          allCandidates=existing.filter(x=>norm(x.email)===norm(c.email));
         }else{
-          candidates=existing.filter(x=>norm(x.name)===norm(c.name)&&norm(x.company)===norm(c.company));
+          allCandidates=existing.filter(x=>norm(x.name)===norm(c.name)&&norm(x.company)===norm(c.company));
         }
-        candidates=candidates.filter(x=>!reserved.has(x.id));
-        const match=candidates.length===1?candidates[0]:null;
+        const blocked=allCandidates.some(x=>reserved.has(x.id));
+        const candidates=allCandidates.filter(x=>!reserved.has(x.id));
+        const match=!blocked&&candidates.length===1?candidates[0]:null;
         if(match)reserved.add(match.id);
-        return {source:c,match,ambiguous:candidates.length>1};
+        return {source:c,match,ambiguous:blocked||candidates.length>1};
       });
       const toUpdate=peoplePlan.filter(x=>x.match&&!x.ambiguous);
       const toAdd=peoplePlan.filter(x=>!x.match&&!x.ambiguous);
