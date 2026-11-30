@@ -238,7 +238,7 @@ async function renderContacts(records){
       if(!imported.length)throw new Error("Non ho trovato righe con un nome valorizzato.");
       const existing=(await allRecords()).filter(r=>r.type==="contacts");
       const norm=v=>String(v||"").trim().toLocaleLowerCase();
-      const webNorm=v=>String(v||"").trim().toLocaleLowerCase().replace(/^https?:\\/\\//,"").replace(/^www\\./,"").replace(/\\/$/,"");
+      const webNorm=v=>String(v||"").trim().toLocaleLowerCase().replace("https://","").replace("http://","").replace("www.","").replace(/\/$/,"");
       const companies=imported.filter(c=>c.kind==="company");
       const people=imported.filter(c=>c.kind!=="company");
       const companyPlan=companies.map(c=>{
