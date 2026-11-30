@@ -232,15 +232,43 @@ async function renderContacts(records){
     try{
       const imported=await readContactImport(file);
       if(!imported.length)throw new Error("Non ho trovato righe con un nome valorizzato.");
-      const existing=await allRecords();
-      const keys=new Set(existing.filter(r=>r.type==="contacts").map(c=>[c.email,c.vat,c.name].map(v=>String(v||"").trim().toLowerCase()).join("|")));
-      const fresh=imported.filter(c=>!keys.has([c.email,c.vat,c.name].map(v=>String(v||"").trim().toLowerCase()).join("|")));
-      preview.innerHTML='<div class="panel"><strong>Anteprima importazione</strong><p class="muted">'+imported.length+' righe valide · '+fresh.length+' nuove · '+(imported.length-fresh.length)+' possibili duplicati</p><div class="contact-details">'+imported.slice(0,5).map(c=>'<span>'+escapeHtml(c.name)+(c.email?' · '+escapeHtml(c.email):'')+'</span>').join("")+'</div><div class="toolbar"><button class="action" id="confirm-contact-import" type="button">Importa '+fresh.length+' contatti</button><button class="action secondary" id="cancel-contact-import" type="button">Annulla</button></div></div>';
+      const existing=(await allRecords()).filter(r=>r.type==="contacts");
+      const norm=v=>String(v||"").trim().toLocaleLowerCase();
+      const plan=imported.map(c=>{
+        const byEmail=c.email?existing.filter(x=>norm(x.email)===norm(c.email)):[];
+        const byVat=c.vat?existing.filter(x=>norm(x.vat)===norm(c.vat)):[];
+        const candidates=[...new Map([...byEmail,...byVat].map(x=>[x.id,x])).values()];
+        return {source:c,match:candidates.length===1?candidates[0]:null,ambiguous:candidates.length>1};
+      });
+      const toUpdate=plan.filter(x=>x.match&&!x.ambiguous);
+      const toAdd=plan.filter(x=>!x.match&&!x.ambiguous);
+      const skipped=plan.filter(x=>x.ambiguous).length;
+      preview.innerHTML='<div class="panel"><strong>Anteprima importazione sicura</strong><p class="muted">'+imported.length+' righe valide · '+toUpdate.length+' schede da completare · '+toAdd.length+' nuovi contatti · '+skipped+' righe ambigue da saltare</p><p class="muted">Le schede esistenti saranno abbinate solo tramite email o partita IVA univoca. I dati già presenti non verranno sovrascritti.</p><div class="contact-details">'+imported.slice(0,5).map(c=>'<span>'+escapeHtml(c.name)+(c.email?' · '+escapeHtml(c.email):'')+'</span>').join("")+'</div><div class="toolbar"><button class="action" id="confirm-contact-import" type="button">Aggiorna '+toUpdate.length+' e aggiungi '+toAdd.length+'</button><button class="action secondary" id="cancel-contact-import" type="button">Annulla</button></div></div>';
       document.getElementById("cancel-contact-import").onclick=()=>{preview.innerHTML="";e.target.value=""};
       document.getElementById("confirm-contact-import").onclick=async()=>{
-        let count=0;
-        for(const c of fresh){const linkedCompany=contacts.find(x=>x.kind==="company"&&(x.name||"").trim().toLocaleLowerCase()===(c.company||"").trim().toLocaleLowerCase());await addRecord({type:"contacts",kind:c.kind,name:c.name,company:c.company,companyId:linkedCompany?linkedCompany.id:"",email:c.email,phone:c.phone,mobile:c.mobile,website:c.website,vat:c.vat,street:c.street,zip:c.zip,city:c.city,country:c.country,notes:c.notes});count++}
-        alert("Importazione completata: "+count+" contatti aggiunti. I possibili duplicati sono stati saltati.");
+        const fields=["name","company","email","phone","mobile","website","vat","street","zip","city","country","notes"];
+        let updated=0,added=0;
+        for(const item of toUpdate){
+          const current={...item.match};
+          let changed=false;
+          for(const field of fields){
+            if(!String(current[field]||"").trim()&&String(item.source[field]||"").trim()){
+              current[field]=item.source[field].trim();changed=true;
+            }
+          }
+          if(!current.companyId&&String(item.source.company||"").trim()){
+            const linked=existing.filter(x=>x.kind==="company"&&norm(x.name)===norm(item.source.company));
+            if(linked.length===1){current.companyId=linked[0].id;changed=true;}
+          }
+          if(changed){current.updatedAt=new Date().toISOString();await updateRecord(current);updated++}
+        }
+        for(const item of toAdd){
+          const c=item.source;
+          const linked=existing.filter(x=>x.kind==="company"&&norm(x.name)===norm(c.company));
+          await addRecord({type:"contacts",kind:c.kind,name:c.name,company:c.company,companyId:linked.length===1?linked[0].id:"",email:c.email,phone:c.phone,mobile:c.mobile,website:c.website,vat:c.vat,street:c.street,zip:c.zip,city:c.city,country:c.country,notes:c.notes});
+          added++;
+        }
+        alert("Importazione completata: "+updated+" schede aggiornate, "+added+" nuovi contatti aggiunti, "+skipped+" righe ambigue saltate. I dati già presenti sono stati conservati.");
         contactSearch="";await render();
       };
     }catch(err){preview.innerHTML='<p class="muted">'+escapeHtml(err.message)+'</p>';alert("Importazione non riuscita: "+err.message)}
