@@ -332,6 +332,27 @@ async function renderCRM(records){
     '<div class="panel"><div class="panel-heading"><div><h2>Pipeline commerciale</h2><p class="muted">'+filtered.length+' opportunità visualizzate</p></div></div>'+
     '<div class="form-grid"><div><label class="form-label" for="crm-search">Cerca</label><input class="field" id="crm-search" type="search" placeholder="Opportunità o cliente…" value="'+escapeHtml(crmSearch)+'"></div><div><label class="form-label" for="crm-filter">Filtra per fase</label><select class="field" id="crm-filter"><option value="all">Tutte le fasi</option>'+Object.entries(crmStages).map(([k,v])=>'<option value="'+k+'" '+(crmStageFilter===k?"selected":"")+'>'+v+'</option>').join("")+'</select></div></div>'+
     (filtered.length?filtered.slice().sort((a,b)=>(a.expectedClose||"9999").localeCompare(b.expectedClose||"9999")).map(o=>{const c=contacts.find(x=>x.id===o.contactId),files=documents.filter(d=>d.opportunityId===o.id);return '<article class="contact-card"><div class="contact-main"><div class="contact-info"><strong>'+escapeHtml(o.name)+'</strong><div class="muted">'+escapeHtml(crmStages[o.stage]||"Nuova")+(c?" · "+escapeHtml(c.name):" · Nessun cliente collegato")+'</div><div class="contact-details"><span>Valore: '+money(o.expectedRevenue)+'</span><span>Probabilità: '+(Number(o.probability)||0)+'%</span>'+(o.expectedClose?'<span>Chiusura prevista: '+escapeHtml(o.expectedClose)+'</span>':"")+(o.requestNotes?'<span>Richiesta cliente: '+escapeHtml(o.requestNotes.slice(0,180))+(o.requestNotes.length>180?"…":"")+'</span>':"")+(o.notes?'<span>Note: '+escapeHtml(o.notes)+'</span>':"")+(files.length?'<span>Offerte PDF: '+files.map(d=>'<a href="'+escapeHtml(d.dataUrl||"#")+'" target="_blank" rel="noopener">'+escapeHtml(d.fileName||d.name)+'</a>').join(" · ")+'</span>':"")+'</div></div></div><div class="contact-actions"><button class="action secondary edit-opportunity" data-id="'+o.id+'">Apri / Modifica</button><button class="action danger delete-opportunity" data-id="'+o.id+'">Elimina</button></div></article>'}).join(""):'<div class="empty">'+(term||crmStageFilter!=="all"?"Nessuna opportunità corrisponde ai filtri.":"La pipeline è vuota. Crea la prima opportunità dal modulo qui sopra.")+'</div>')+'</div>';
+  const crmContactSearch=document.getElementById("crm-contact-search");
+  const crmCompanySearch=document.getElementById("crm-company-search");
+  const crmCompanySelect=document.getElementById("crm-company");
+  const syncOpportunityCompany=()=>{
+    const selectedContactId=Number(document.getElementById("crm-contact").value)||0;
+    const person=contacts.find(c=>c.id===selectedContactId&&c.kind==="person");
+    if(!person)return;
+    let company=contacts.find(c=>c.kind==="company"&&person.companyId&&String(c.id)===String(person.companyId));
+    if(!company&&person.company){
+      const matches=contacts.filter(c=>c.kind==="company"&&(c.name||"").trim().toLocaleLowerCase()===person.company.trim().toLocaleLowerCase());
+      if(matches.length===1)company=matches[0];
+    }
+    if(company){
+      crmCompanySelect.value=String(company.id);
+      crmCompanySearch.value=(company.name||"Contatto")+(company.city?" — "+company.city:"");
+    }
+  };
+  if(crmContactSearch){
+    crmContactSearch.addEventListener("input",()=>setTimeout(syncOpportunityCompany,0));
+    crmContactSearch.addEventListener("change",syncOpportunityCompany);
+  }
   document.getElementById("crm-form").onsubmit=async e=>{
     e.preventDefault();
     const name=document.getElementById("crm-name").value.trim();
