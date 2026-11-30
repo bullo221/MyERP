@@ -272,6 +272,7 @@ async function renderContacts(records){
           }
           if(changed){current.updatedAt=new Date().toISOString();await updateRecord(current);companiesUpdated++}
           companyIdByName.set(norm(current.name),current.id);
+          companyIdByName.set(norm(item.source.name),current.id);
         }
         for(const item of companyToAdd){
           const c=item.source;
