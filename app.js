@@ -217,7 +217,8 @@ async function renderContacts(records){
   const sortedContacts=contacts.slice().sort((a,b)=>(a.name||"").localeCompare(b.name||"","it"));
   const contactSearchIndex=sortedContacts.map(c=>({contact:c,search:[c.name,c.company,c.email,c.phone,c.mobile,c.city,c.vat,c.notes].join(" ").toLocaleLowerCase()}));
   const term=contactSearch.trim().toLocaleLowerCase();
-  const filtered=contactSearchIndex.filter(x=>!term||x.search.includes(term)).map(x=>x.contact);
+  const matchingContacts=contactSearchIndex.filter(x=>!term||x.search.includes(term)).map(x=>x.contact);
+  const filtered=matchingContacts.slice(0,100);
   const editing=editingContactId===null?null:contacts.find(c=>c.id===editingContactId);
   const value=(key)=>editing?editing[key]||"":"";
   const historyContact=contacts.find(c=>c.id===viewingContactHistoryId);
@@ -360,11 +361,12 @@ async function renderContacts(records){
     clearTimeout(contactSearchTimer);
     contactSearchTimer=setTimeout(()=>{
       const q=contactSearch.trim().toLocaleLowerCase();
-      const matches=contactSearchIndex.filter(x=>!q||x.search.includes(q)).map(x=>x.contact);
+      const allMatches=contactSearchIndex.filter(x=>!q||x.search.includes(q)).map(x=>x.contact);
+      const matches=allMatches.slice(0,100);
       const count=document.getElementById("contact-search-count");
       const results=document.getElementById("contact-search-results");
-      if(count)count.textContent=matches.length+" contatti · "+contacts.filter(c=>c.kind==="person").length+" persone · "+contacts.filter(c=>c.kind==="company").length+" aziende";
-      if(results)results.innerHTML=matches.length?matches.map(c=>'<article class="contact-card"><div class="contact-main"><div class="contact-avatar">'+(c.kind==="company"?"▦":"♙")+'</div><div class="contact-info"><strong>'+escapeHtml(c.name)+'</strong><div class="muted">'+(c.kind==="company"?"Azienda":"Persona")+(c.company?" · "+escapeHtml(c.company):"")+'</div><div class="contact-details">'+(c.email?'<span>✉ '+escapeHtml(c.email)+'</span>':"")+(c.phone?'<span>☎ '+escapeHtml(c.phone)+'</span>':"")+(c.mobile?'<span>▣ '+escapeHtml(c.mobile)+'</span>':"")+(c.website?'<span>↗ '+escapeHtml(c.website)+'</span>':"")+(c.vat?'<span>ID: '+escapeHtml(c.vat)+'</span>':"")+(c.street||c.zip||c.city||c.country?'<span>⌖ '+[c.street,c.zip,c.city,c.country].filter(Boolean).map(escapeHtml).join(", ")+'</span>':"")+(c.notes?'<span>Note: '+escapeHtml(c.notes)+'</span>':"")+'</div></div></div><div class="contact-actions"><button class="action secondary contact-history" data-id="'+c.id+'">Storico</button><button class="action secondary edit-contact" data-id="'+c.id+'">Modifica</button><button class="action danger delete-contact" data-id="'+c.id+'">Elimina</button></div></article>').join(""):'<div class="empty">'+(q?"Nessun contatto corrisponde alla ricerca.":"La rubrica è vuota. Crea la prima scheda dal modulo qui sopra.")+'</div>';
+      if(count)count.textContent=allMatches.length+" risultati · "+contacts.filter(c=>c.kind==="person").length+" persone · "+contacts.filter(c=>c.kind==="company").length+" aziende";
+      if(results)results.innerHTML=(matches.length?matches.map(c=>'<article class="contact-card"><div class="contact-main"><div class="contact-avatar">'+(c.kind==="company"?"▦":"♙")+'</div><div class="contact-info"><strong>'+escapeHtml(c.name)+'</strong><div class="muted">'+(c.kind==="company"?"Azienda":"Persona")+(c.company?" · "+escapeHtml(c.company):"")+'</div><div class="contact-details">'+(c.email?'<span>✉ '+escapeHtml(c.email)+'</span>':"")+(c.phone?'<span>☎ '+escapeHtml(c.phone)+'</span>':"")+(c.mobile?'<span>▣ '+escapeHtml(c.mobile)+'</span>':"")+(c.website?'<span>↗ '+escapeHtml(c.website)+'</span>':"")+(c.vat?'<span>ID: '+escapeHtml(c.vat)+'</span>':"")+(c.street||c.zip||c.city||c.country?'<span>⌖ '+[c.street,c.zip,c.city,c.country].filter(Boolean).map(escapeHtml).join(", ")+'</span>':"")+(c.notes?'<span>Note: '+escapeHtml(c.notes)+'</span>':"")+'</div></div></div><div class="contact-actions"><button class="action secondary contact-history" data-id="'+c.id+'">Storico</button><button class="action secondary edit-contact" data-id="'+c.id+'">Modifica</button><button class="action danger delete-contact" data-id="'+c.id+'">Elimina</button></div></article>').join(""):'<div class="empty">'+(q?"Nessun contatto corrisponde alla ricerca.":"La rubrica è vuota. Crea la prima scheda dal modulo qui sopra.")+'</div>')+(allMatches.length>100?'<p class="muted">Visualizzati i primi 100 risultati: affina la ricerca per restringere l’elenco.</p>':"");
     },180);
   });
   document.getElementById("contact-form").onsubmit=async e=>{
