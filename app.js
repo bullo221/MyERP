@@ -45,6 +45,26 @@ function deleteRecord(id){
     request.onerror=()=>reject(request.error);
   });
 }
+
+function deleteAllContacts(){
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction(STORE,"readwrite");
+    const store=tx.objectStore(STORE);
+    const request=store.openCursor();
+    let deleted=0;
+    request.onsuccess=()=>{
+      const cursor=request.result;
+      if(!cursor)return;
+      if(cursor.value&&cursor.value.type==="contacts"){cursor.delete();deleted++}
+      cursor.continue();
+    };
+    request.onerror=()=>reject(request.error);
+    tx.oncomplete=()=>resolve(deleted);
+    tx.onerror=()=>reject(tx.error||new Error("Errore durante la cancellazione."));
+    tx.onabort=()=>reject(tx.error||new Error("Cancellazione annullata."));
+  });
+}
+
 function escapeHtml(value){return String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function setView(view){
   currentView=view;
@@ -217,7 +237,7 @@ async function renderContacts(records){
     '<div>'+field("Paese","contact-country",value("country"),"Paese")+'</div>'+
     '<div class="form-wide"><label class="form-label" for="contact-notes">Note</label><textarea class="field" id="contact-notes" rows="3" maxlength="1000" placeholder="Annotazioni sul contatto">'+escapeHtml(value("notes"))+'</textarea></div>'+
     '</div><div class="toolbar"><button class="action" type="submit">'+(editing?"Salva modifiche":"Crea contatto")+'</button>'+(editing?'<button class="action secondary" type="button" id="cancel-edit">Annulla</button>':"")+'</div></form></div>'+
-    historyPanel+'<div class="panel"><div class="panel-heading"><div><h2>Rubrica</h2><p class="muted">'+filtered.length+' contatti · '+contacts.filter(c=>c.kind==="person").length+' persone · '+contacts.filter(c=>c.kind==="company").length+' aziende</p></div></div><div class="toolbar"><label class="action secondary" for="contact-import-file">Importa contatti</label><input id="contact-import-file" type="file" accept=".vcf,.vcard,.xlsx,.csv,text/vcard,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></div><p class="muted">File .vcf (vCard), .xlsx o .csv con intestazioni nella prima riga. I duplicati vengono saltati.</p><div id="contact-import-preview"></div><input class="field" id="contact-search" type="search" placeholder="Cerca per nome, azienda, email, telefono, ID fiscale o città…" value="'+escapeHtml(contactSearch)+'">'+
+    historyPanel+'<div class="panel"><div class="panel-heading"><div><h2>Rubrica</h2><p class="muted">'+filtered.length+' contatti · '+contacts.filter(c=>c.kind==="person").length+' persone · '+contacts.filter(c=>c.kind==="company").length+' aziende</p></div></div><div class="toolbar"><label class="action secondary" for="contact-import-file">Importa contatti</label><input id="contact-import-file" type="file" accept=".vcf,.vcard,.xlsx,.csv,text/vcard,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden><button class="action danger" id="clear-all-contacts" type="button">Svuota rubrica</button></div><p class="muted">File .vcf (vCard), .xlsx o .csv con intestazioni nella prima riga. I duplicati vengono saltati.</p><div id="contact-import-preview"></div><input class="field" id="contact-search" type="search" placeholder="Cerca per nome, azienda, email, telefono, ID fiscale o città…" value="'+escapeHtml(contactSearch)+'">'+
     (filtered.length?filtered.slice().sort((a,b)=>(a.name||"").localeCompare(b.name||"","it")).map(c=>'<article class="contact-card"><div class="contact-main"><div class="contact-avatar">'+(c.kind==="company"?"▦":"♙")+'</div><div class="contact-info"><strong>'+escapeHtml(c.name)+'</strong><div class="muted">'+(c.kind==="company"?"Azienda":"Persona")+(c.company?" · "+escapeHtml(c.company):"")+'</div><div class="contact-details">'+(c.email?'<span>✉ '+escapeHtml(c.email)+'</span>':"")+(c.phone?'<span>☎ '+escapeHtml(c.phone)+'</span>':"")+(c.mobile?'<span>▣ '+escapeHtml(c.mobile)+'</span>':"")+(c.website?'<span>↗ '+escapeHtml(c.website)+'</span>':"")+(c.vat?'<span>ID: '+escapeHtml(c.vat)+'</span>':"")+(c.street||c.zip||c.city||c.country?'<span>⌖ '+[c.street,c.zip,c.city,c.country].filter(Boolean).map(escapeHtml).join(", ")+'</span>':"")+(c.notes?'<span>Note: '+escapeHtml(c.notes)+'</span>':"")+'</div></div></div><div class="contact-actions"><button class="action secondary contact-history" data-id="'+c.id+'">Storico</button><button class="action secondary edit-contact" data-id="'+c.id+'">Modifica</button><button class="action danger delete-contact" data-id="'+c.id+'">Elimina</button></div></article>').join(""):'<div class="empty">'+(term?"Nessun contatto corrisponde alla ricerca.":"La rubrica è vuota. Crea la prima scheda dal modulo qui sopra.")+'</div>')+'</div>';
   const contactNameInput=document.getElementById("contact-name");
   const contactNameList=document.getElementById("contact-name-list");
@@ -230,6 +250,20 @@ async function renderContacts(records){
     const exact=contacts.find(c=>(c.name||"").trim().toLocaleLowerCase()===q);
     contactNameHint.textContent=!q?"Inizia a digitare per cercare tra i contatti esistenti; se non trovi corrispondenze puoi creare una nuova scheda.":exact?"Contatto già presente: "+exact.name+(exact.email?" · "+exact.email:"")+". Puoi selezionarlo dall'elenco oppure verificare i dati prima di crearne un altro.":matches.length?matches.length+" corrispondenze trovate. Seleziona un contatto oppure continua a digitare.":"Nessun contatto trovato: puoi creare una nuova scheda.";
   });
+  document.getElementById("clear-all-contacts").onclick=async()=>{
+    const total=contacts.length;
+    if(!total){alert("La rubrica è già vuota.");return}
+    const first=confirm("ATTENZIONE: stai per eliminare definitivamente tutte le "+total+" schede azienda e persona da questo iPad. Le altre sezioni (opportunità, vendite, documenti, ecc.) resteranno, ma i collegamenti alle schede eliminate non saranno più disponibili. Procedere solo se hai un backup verificato.");
+    if(!first)return;
+    const second=prompt('Per confermare la cancellazione di '+total+' schede, scrivi SVUOTA');
+    if(second!=="SVUOTA"){alert("Operazione annullata. Nessuna scheda è stata eliminata.");return}
+    try{
+      const deleted=await deleteAllContacts();
+      editingContactId=null;viewingContactHistoryId=null;contactSearch="";
+      alert("Rubrica svuotata: "+deleted+" schede eliminate. Le altre sezioni non sono state cancellate.");
+      await render();
+    }catch(err){alert("Non è stato possibile svuotare la rubrica: "+err.message)}
+  };
   document.getElementById("contact-import-file").onchange=async e=>{
     const file=e.target.files[0];if(!file)return;
     const preview=document.getElementById("contact-import-preview");
