@@ -235,30 +235,37 @@ async function renderContacts(records){
     const preview=document.getElementById("contact-import-preview");
     try{
       const imported=await readContactImport(file);
-      if(!imported.length)throw new Error("Non ho trovato righe con un nome valorizzato.");
+      if(!imported.length)throw new Error("Non trovo righe con un nome valorizzato.");
       const existing=(await allRecords()).filter(r=>r.type==="contacts");
-      const norm=v=>String(v||"").trim().toLocaleLowerCase();
-      const webNorm=v=>String(v||"").trim().toLocaleLowerCase().replace("https://","").replace("http://","").replace("www.","").replace(/\/$/,"");
+      const norm=v=>String(v||"").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").trim().toLocaleLowerCase().replace(/\\s+/g," ");
       const companies=imported.filter(c=>c.kind==="company");
       const people=imported.filter(c=>c.kind!=="company");
+      const reserved=new Set();
       const companyPlan=companies.map(c=>{
-        const candidates=existing.filter(x=>x.kind==="company"&&(norm(x.name)===norm(c.name)||(c.website&&webNorm(x.website)===webNorm(c.website))));
-        return {source:c,match:candidates.length===1?candidates[0]:null,ambiguous:candidates.length>1};
+        const candidates=existing.filter(x=>norm(x.name)===norm(c.name));
+        const match=candidates.length===1&&!reserved.has(candidates[0].id)?candidates[0]:null;
+        if(match)reserved.add(match.id);
+        return {source:c,match,ambiguous:candidates.length>1||(candidates.length===1&&reserved.has(candidates[0].id)&&!match)};
       });
       const companyToAdd=companyPlan.filter(x=>!x.match&&!x.ambiguous);
       const companyToUpdate=companyPlan.filter(x=>x.match&&!x.ambiguous);
       const companySkipped=companyPlan.filter(x=>x.ambiguous).length;
       const peoplePlan=people.map(c=>{
-        const byEmail=c.email?existing.filter(x=>x.kind!=="company"&&norm(x.email)===norm(c.email)):[];
-        const byVat=c.vat?existing.filter(x=>x.kind!=="company"&&norm(x.vat)===norm(c.vat)):[];
-        const candidates=[...new Map([...byEmail,...byVat].map(x=>[x.id,x])).values()];
-        return {source:c,match:candidates.length===1?candidates[0]:null,ambiguous:candidates.length>1};
+        let candidates=[];
+        if(c.email){
+          candidates=existing.filter(x=>norm(x.email)===norm(c.email));
+        }else{
+          candidates=existing.filter(x=>norm(x.name)===norm(c.name)&&norm(x.company)===norm(c.company));
+        }
+        candidates=candidates.filter(x=>!reserved.has(x.id));
+        const match=candidates.length===1?candidates[0]:null;
+        if(match)reserved.add(match.id);
+        return {source:c,match,ambiguous:candidates.length>1};
       });
       const toUpdate=peoplePlan.filter(x=>x.match&&!x.ambiguous);
       const toAdd=peoplePlan.filter(x=>!x.match&&!x.ambiguous);
       const skipped=peoplePlan.filter(x=>x.ambiguous).length;
-      const companyNames=[...new Set([...existing.filter(x=>x.kind==="company").map(x=>x.name),...companies.map(x=>x.name)])];
-      preview.innerHTML='<div class="panel"><strong>Anteprima importazione sicura</strong><p class="muted">'+people.length+' persone · '+toUpdate.length+' schede da completare · '+toAdd.length+' nuovi contatti · '+skipped+' persone ambigue da saltare</p><p class="muted">'+companyToUpdate.length+' aziende esistenti da completare · '+companyToAdd.length+' nuove aziende provvisorie da creare · '+companySkipped+' aziende ambigue da saltare</p><p class="muted">Le aziende provvisorie usano il dominio aziendale come denominazione, da verificare. Le persone restano sempre persone. I dati già presenti non vengono sovrascritti.</p><div class="contact-details">'+people.slice(0,5).map(c=>'<span>'+escapeHtml(c.name)+(c.email?' · '+escapeHtml(c.email):'')+(c.company?' · '+escapeHtml(c.company):'')+'</span>').join("")+'</div><div class="toolbar"><button class="action" id="confirm-contact-import" type="button">Aggiorna '+toUpdate.length+' e aggiungi '+toAdd.length+' · aziende '+companyToAdd.length+'</button><button class="action secondary" id="cancel-contact-import" type="button">Annulla</button></div></div>';
+      preview.innerHTML='<div class="panel"><strong>Anteprima importazione sicura</strong><p class="muted">'+people.length+' persone · '+toUpdate.length+' schede esistenti da completare · '+toAdd.length+' nuove persone · '+skipped+' persone da verificare</p><p class="muted">'+companyToUpdate.length+' aziende esistenti da completare · '+companyToAdd.length+' nuove aziende · '+companySkipped+' aziende da verificare</p><p class="muted">La corrispondenza usa email univoca per le persone e denominazione esatta per le aziende. Corregge anche il tipo della scheda quando la corrispondenza è univoca. Non sovrascrive i dati già compilati e conserva gli ID delle schede aggiornate.</p><div class="toolbar"><button class="action" id="confirm-contact-import" type="button">Aggiorna '+toUpdate.length+' persone e '+companyToUpdate.length+' aziende · aggiungi '+toAdd.length+' persone e '+companyToAdd.length+' aziende</button><button class="action secondary" id="cancel-contact-import" type="button">Annulla</button></div></div>';
       document.getElementById("cancel-contact-import").onclick=()=>{preview.innerHTML="";e.target.value=""};
       document.getElementById("confirm-contact-import").onclick=async()=>{
         const fields=["name","company","email","phone","mobile","website","vat","street","zip","city","country","notes"];
@@ -266,7 +273,8 @@ async function renderContacts(records){
         const companyIdByName=new Map();
         for(const c of existing.filter(x=>x.kind==="company"))companyIdByName.set(norm(c.name),c.id);
         for(const item of companyToUpdate){
-          const current={...item.match};let changed=false;
+          const current={...item.match};let changed=current.kind!=="company";
+          current.kind="company";
           for(const field of fields){
             if(!String(current[field]||"").trim()&&String(item.source[field]||"").trim()){current[field]=item.source[field].trim();changed=true}
           }
@@ -276,11 +284,12 @@ async function renderContacts(records){
         }
         for(const item of companyToAdd){
           const c=item.source;
-          const id=await addRecord({type:"contacts",kind:"company",name:c.name,company:"",companyId:"",email:"",phone:c.phone,mobile:"",website:c.website,vat:c.vat,street:c.street,zip:c.zip,city:c.city,country:c.country,notes:c.notes});
+          const id=await addRecord({type:"contacts",kind:"company",name:c.name,company:"",companyId:"",email:c.email,phone:c.phone,mobile:c.mobile,website:c.website,vat:c.vat,street:c.street,zip:c.zip,city:c.city,country:c.country,notes:c.notes});
           companyIdByName.set(norm(c.name),id);companiesAdded++;
         }
         for(const item of toUpdate){
-          const current={...item.match};let changed=false;
+          const current={...item.match};let changed=current.kind!=="person";
+          current.kind="person";
           for(const field of fields){
             if(!String(current[field]||"").trim()&&String(item.source[field]||"").trim()){current[field]=item.source[field].trim();changed=true}
           }
@@ -295,7 +304,7 @@ async function renderContacts(records){
           await addRecord({type:"contacts",kind:"person",name:c.name,company:c.company,companyId,email:c.email,phone:c.phone,mobile:c.mobile,website:c.website,vat:c.vat,street:c.street,zip:c.zip,city:c.city,country:c.country,notes:c.notes});
           added++;
         }
-        alert("Importazione completata: "+updated+" persone aggiornate, "+added+" nuove persone, "+companiesUpdated+" aziende aggiornate, "+companiesAdded+" aziende provvisorie create, "+skipped+" persone ambigue e "+companySkipped+" aziende ambigue saltate. I dati già presenti sono stati conservati.");
+        alert("Importazione completata: "+updated+" persone aggiornate, "+added+" nuove persone, "+companiesUpdated+" aziende aggiornate, "+companiesAdded+" nuove aziende, "+skipped+" persone e "+companySkipped+" aziende da verificare. Gli ID e i dati già compilati sono stati conservati.");
         contactSearch="";await render();
       };
     }catch(err){preview.innerHTML='<p class="muted">'+escapeHtml(err.message)+'</p>';alert("Importazione non riuscita: "+err.message)}
